@@ -70,7 +70,8 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:46px;text-al
 <button id="add">+ Weiteren Stopp hinzufügen</button>
 <div class="grid">
 <label>Datum<input type="date" id="datum"></label>
-<label>Zweck / Kunde<input type="text" id="zweck" autocomplete="off"></label>
+<label>Kunde<input type="text" id="kunde" autocomplete="off"></label>
+<label>Zweck<input type="text" id="zweck" autocomplete="off"></label>
 <label>Projekt (Projektnummer)<input type="text" id="projekt" autocomplete="off"></label>
 </div>
 <div class="checks">
@@ -107,7 +108,7 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:46px;text-al
 <p class="hint">Fahrten, Orte und Verbrauch liegen nur auf diesem Gerät. Speichere regelmäßig eine Sicherung.</p>
 <p class="hint">Diese Liste ist kein Fahrtenbuch im Sinne des Finanzamts. Die Liter sind aus deinem Durchschnittsverbrauch errechnet, nicht gemessen.</p>
 </section>
-<p class="hint">Eingetippte Adressen gehen an Photon (komoot) und Nominatim, die Koordinaten der Stopps an OSRM. Ortsnamen, Zweck, Projekt, Verbrauch und Fahrtenliste bleiben auf deinem Gerät. Kartendaten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>.</p>
+<p class="hint">Eingetippte Adressen gehen an Photon (komoot) und Nominatim, die Koordinaten der Stopps an OSRM. Ortsnamen, Kunde, Zweck, Projekt, Verbrauch und Fahrtenliste bleiben auf deinem Gerät. Kartendaten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>.</p>
 </main>
 <script>
 "use strict";
@@ -313,10 +314,10 @@ $("save").onclick=()=>{
   const c=compute(),n=names(),miss=n.filter((_,i)=>!stops[i].input.value.trim()).map(x=>"Adresse für "+x);
   if(c.km===null)miss.push("Kilometer");if(c.verbrauch===null)miss.push("Verbrauch "+(c.anh?"mit":"ohne")+" Anhänger");if(!$("datum").value)miss.push("Datum");
   if(miss.length)return say("msg","Es fehlt noch: "+miss.join(", ")+".",true);
-  const t={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),datum:$("datum").value,stops:stops.map(s=>({label:s.input.value.trim(),...(s.place?{pos:s.place.pos}:{})})),zweck:$("zweck").value.trim(),projekt:$("projekt").value.trim(),rueck:$("rueck").checked,kmQuelle:kmAuto?"berechnet":"von Hand",...c};
+  const t={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),datum:$("datum").value,stops:stops.map(s=>({label:s.input.value.trim(),...(s.place?{pos:s.place.pos}:{})})),kunde:$("kunde").value.trim(),zweck:$("zweck").value.trim(),projekt:$("projekt").value.trim(),rueck:$("rueck").checked,kmQuelle:kmAuto?"berechnet":"von Hand",...c};
   db.trips.push(t);
   if(!persist()){db.trips.pop();return say("msg",NOSAVE,true)}
-  const first=t.stops[0];kmAuto=false;$("km").value="";setStops([first,{label:""}]);dropRoute();$("zweck").value="";$("projekt").value="";$("rueck").checked=false;
+  const first=t.stops[0];kmAuto=false;$("km").value="";setStops([first,{label:""}]);dropRoute();$("kunde").value="";$("zweck").value="";$("projekt").value="";$("rueck").checked=false;
   $("filter").value="";render();say("msg",`Gespeichert: ${fmt(t.km,1)} km, ${fmt(t.liter)} Liter.`);
 };
 
@@ -336,7 +337,7 @@ function render(){
   tiles($("sum"),[["Fahrten",String(l.length)],["Strecke",fmt(total(l,"km"),1)+" km"],["davon mit Anhänger",fmt(total(l.filter(t=>t.anh),"km"),1)+" km"],["Verbrauch",fmt(total(l,"liter"))+" l"]]);
   $("rows").replaceChildren(...l.map(t=>{
     const tr=make("tr"),td=(x,l,c)=>{const e=make("td",x,c);if(l)e.dataset.l=l;tr.append(e);return e};
-    td(deDate(t.datum));const s=td(pathOf(t));if(t.zweck)s.append(make("small",t.zweck));if(t.projekt)s.append(make("small","Projekt: "+t.projekt));
+    td(deDate(t.datum));const s=td(pathOf(t));if(t.kunde)s.append(make("small","Kunde: "+t.kunde));if(t.zweck)s.append(make("small","Zweck: "+t.zweck));if(t.projekt)s.append(make("small","Projekt: "+t.projekt));
     td(t.anh?"Ja":"Nein","Anhänger");td(fmt(t.km,1),"km","n");td(fmt(t.liter),"Liter","n");
     const b1=make("button","Wiederholen"),b2=make("button","Löschen");
     b1.onclick=()=>reuse(t);
@@ -345,7 +346,7 @@ function render(){
   $("csv").disabled=!l.length;
 }
 function reuse(t){
-  setStops(t.stops);$("rueck").checked=!!t.rueck;$("anh").checked=!!t.anh;$("zweck").value=t.zweck;$("projekt").value=t.projekt||"";$("datum").value=localDate();
+  setStops(t.stops);$("rueck").checked=!!t.rueck;$("anh").checked=!!t.anh;$("kunde").value=t.kunde||"";$("zweck").value=t.zweck;$("projekt").value=t.projekt||"";$("datum").value=localDate();
   kmAuto=false;dropRoute();$("km").value=fmt(t.km,1);kmAuto=t.kmQuelle==="berechnet";
   say("msg","Fahrt übernommen. Bitte Datum prüfen, dann speichern.");preview();$("stops").scrollIntoView({block:"center"});
 }
@@ -359,9 +360,9 @@ async function deliver(name,text,type){
 $("csv").onclick=()=>{
   // Text mit führendem =,+,-,@ würde Excel als Formel ausführen
   const q=s=>'"'+(/^[=+\-@\t\r]/.test(s)?"'":"")+String(s).replace(/"/g,'""')+'"',n=x=>x.toFixed(2).replace(".",",");
-  const l=visible().reverse(),out=[["Datum","Strecke","Zweck/Kunde","Projekt (Projektnummer)","Anhänger","km","km-Angabe","Liter/100 km","Liter"].join(";")];
-  for(const t of l)out.push([deDate(t.datum),q(pathOf(t)),q(t.zweck),q(t.projekt||""),t.anh?"Ja":"Nein",n(t.km),t.kmQuelle||"",n(t.verbrauch),n(t.liter)].join(";"));
-  out.push(["Summe","","","","",n(total(l,"km")),"","",n(total(l,"liter"))].join(";"));
+  const l=visible().reverse(),out=[["Datum","Strecke","Kunde","Zweck","Projekt (Projektnummer)","Anhänger","km","km-Angabe","Liter/100 km","Liter"].join(";")];
+  for(const t of l)out.push([deDate(t.datum),q(pathOf(t)),q(t.kunde||""),q(t.zweck),q(t.projekt||""),t.anh?"Ja":"Nein",n(t.km),t.kmQuelle||"",n(t.verbrauch),n(t.liter)].join(";"));
+  out.push(["Summe","","","","","",n(total(l,"km")),"","",n(total(l,"liter"))].join(";"));
   deliver("Fahrten"+($("filter").value?"-"+$("filter").value:"")+".csv","\ufeff"+out.join("\r\n"),"text/csv");
 };
 $("backup").onclick=async()=>{if(await deliver("Fahrten-Sicherung-"+localDate()+".json",JSON.stringify(db,null,1),"application/json"))say("listMsg","Sicherung erstellt.")};
@@ -370,9 +371,12 @@ $("file").onchange=async()=>{
   const f=$("file").files[0];$("file").value="";if(!f)return;
   let d;try{d=readDb(await f.text())}catch(e){return say("listMsg","Diese Datei ist keine gültige Sicherung.",true)}
   const have=new Set(db.trips.map(t=>t.id)),add=d.trips.filter(t=>!have.has(t.id)),old=db,was=damaged;
-  db={settings:Object.keys(DEFAULTS).every(k=>db.settings[k]===DEFAULTS[k])?d.settings:db.settings,trips:[...db.trips,...add],places:[...db.places,...d.places.filter(p=>!db.places.some(x=>x.name.toLowerCase()===p.name.toLowerCase()))]};damaged=false;
+  // Fehlende Kunden bei bereits vorhandenen Fahrten nachtragen, sonst nichts ändern
+  const extra=new Map(d.trips.filter(t=>typeof t.kunde==="string"&&t.kunde).map(t=>[t.id,t.kunde]));let filled=0;
+  const kept=db.trips.map(t=>!t.kunde&&extra.has(t.id)?(filled++,{...t,kunde:extra.get(t.id)}):t);
+  db={settings:Object.keys(DEFAULTS).every(k=>db.settings[k]===DEFAULTS[k])?d.settings:db.settings,trips:[...kept,...add],places:[...db.places,...d.places.filter(p=>!db.places.some(x=>x.name.toLowerCase()===p.name.toLowerCase()))]};damaged=false;
   if(!persist()){db=old;damaged=was;return say("listMsg",NOSAVE,true)}
-  showSettings();showPlaces();render();preview();say("listMsg",`${add.length} ${add.length===1?"Fahrt":"Fahrten"} ergänzt. Vorhandene Fahrten sind unverändert.`);
+  showSettings();showPlaces();render();preview();say("listMsg",`${add.length} ${add.length===1?"Fahrt":"Fahrten"} ergänzt.`+(filled?` Kunde bei ${filled} vorhandenen ${filled===1?"Fahrt":"Fahrten"} nachgetragen.`:" Vorhandene Fahrten sind unverändert."));
 };
 $("datum").value=localDate();addStop();addStop();showSettings();showPlaces();render();preview();
 </script></body></html>
