@@ -17,7 +17,7 @@ section{background:var(--card);border:1px solid var(--line);border-radius:10px;p
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:14px}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px;margin-bottom:14px}
 label{display:block;font-size:14px;color:var(--mute)}
-input[type=text],input[type=date],select{display:block;width:100%;margin-top:4px;padding:10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px}
+input[type=text],input[type=date],select,textarea{display:block;width:100%;margin-top:4px;padding:10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .ac{position:relative}
 .ac ul{position:absolute;z-index:5;left:0;right:0;top:100%;margin:2px 0 0;padding:4px;list-style:none;background:var(--card);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 18px #0003}
@@ -47,6 +47,7 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:46px;text-al
 .ac li{padding:12px 10px}button{min-height:44px}td button{min-height:36px}
 .saved{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}.saved b{font-variant-numeric:tabular-nums}
 .ac li.more{color:var(--acc);font-weight:600}
+.place{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)}.place small{display:block;color:var(--mute)}.place div{overflow-wrap:anywhere}#places{margin-bottom:16px}
 .legs{margin:12px 0 0;padding-left:22px}.legs b{white-space:nowrap}
 @media(max-width:700px){section{padding:16px}thead{display:none}tr{display:block;padding:10px 0;border-bottom:1px solid var(--line)}td{display:block;border:0;padding:2px 0;text-align:left!important}td[data-l]::before{content:attr(data-l) ": ";color:var(--mute)}td button{margin:8px 8px 0 0}}
 </style>
@@ -84,6 +85,14 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:46px;text-al
 <button class="main" id="save">Fahrt speichern</button></div>
 </section>
 <section>
+<h2>Meine Orte</h2>
+<div id="places"></div>
+<label>Neue Orte, einer pro Zeile<textarea id="placeText" rows="3" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Firma = Musterstraße 1, 12345 Musterstadt"></textarea></label>
+<div class="row"><button id="placeSave">Orte speichern</button></div>
+<p class="msg" id="placeMsg" role="status"></p>
+<p class="hint">Tippe bei Start, Stopp oder Ziel in das leere Feld, dann erscheinen deine Orte. Derselbe Name ersetzt den alten Eintrag.</p>
+</section>
+<section>
 <h2>Meine Fahrten</h2>
 <div class="row" style="margin-top:0">
 <label>Zeitraum<select id="filter"></select></label>
@@ -95,10 +104,10 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:46px;text-al
 <p class="msg" id="listMsg" role="status"></p>
 <div class="result" id="sum"></div>
 <div class="scroll"><table><thead><tr><th>Datum</th><th>Strecke</th><th>Anhänger</th><th class="n">km</th><th class="n">Liter</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
-<p class="hint">Fahrten und Verbrauch liegen nur auf diesem Gerät. Speichere regelmäßig eine Sicherung.</p>
+<p class="hint">Fahrten, Orte und Verbrauch liegen nur auf diesem Gerät. Speichere regelmäßig eine Sicherung.</p>
 <p class="hint">Diese Liste ist kein Fahrtenbuch im Sinne des Finanzamts. Die Liter sind aus deinem Durchschnittsverbrauch errechnet, nicht gemessen.</p>
 </section>
-<p class="hint">Eingetippte Adressen gehen an Photon (komoot) und Nominatim, die Koordinaten der Stopps an OSRM. Zweck, Projekt, Verbrauch und Fahrtenliste bleiben auf deinem Gerät. Kartendaten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>.</p>
+<p class="hint">Eingetippte Adressen gehen an Photon (komoot) und Nominatim, die Koordinaten der Stopps an OSRM. Ortsnamen, Zweck, Projekt, Verbrauch und Fahrtenliste bleiben auf deinem Gerät. Kartendaten © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-Mitwirkende</a>.</p>
 </main>
 <script>
 "use strict";
@@ -128,17 +137,18 @@ function upgrade(t){
   return t;
 }
 function validTrip(t){return t&&typeof t==="object"&&/^\d{4}-\d{2}-\d{2}$/.test(t.datum)&&typeof t.id==="string"&&typeof t.zweck==="string"&&Array.isArray(t.stops)&&t.stops.length>1&&t.stops.every(s=>s&&typeof s.label==="string")&&["km","verbrauch","liter"].every(k=>Number.isFinite(t[k]))}
+const validPlace=p=>p&&typeof p.name==="string"&&typeof p.addr==="string"&&typeof p.found==="string"&&okPos(p.pos);
 function readDb(raw){
   const d=JSON.parse(raw);if(!d||typeof d.settings!=="object"||!d.settings||!Array.isArray(d.trips))throw new Error("Format");
   const trips=d.trips.map(upgrade);if(!trips.every(validTrip))throw new Error("Format");
   const set={...DEFAULTS};for(const k in set)if(num(d.settings[k]||"")!==null)set[k]=String(d.settings[k]);
-  return{settings:set,trips};
+  return{settings:set,trips,places:Array.isArray(d.places)?d.places.filter(validPlace):[]};
 }
-let db={settings:{...DEFAULTS},trips:[]},damaged=false;
+let db={settings:{...DEFAULTS},trips:[],places:[]},damaged=false;
 try{const raw=localStorage.getItem(KEY);if(raw){try{db=readDb(raw)}catch(e){damaged=true;say("listMsg","Die gespeicherten Daten sind nicht lesbar. Es wird nichts überschrieben. Lade bitte eine Sicherung.",true)}}}catch(e){}
 function persist(){if(damaged)return false;try{localStorage.setItem(KEY,JSON.stringify(db));return true}catch(e){return false}}
 const NOSAVE="Hier kann nichts gespeichert werden. Öffne das Programm über seine Webadresse in Safari, nicht als Vorschau und nicht im privaten Modus.";
-addEventListener("storage",e=>{if(e.key===KEY&&e.newValue){try{db=readDb(e.newValue);showSettings();render();preview()}catch(_){}}});
+addEventListener("storage",e=>{if(e.key===KEY&&e.newValue){try{db=readDb(e.newValue);showSettings();showPlaces();render();preview()}catch(_){}}});
 
 /* ---------- Verbrauch ---------- */
 function showSettings(edit){
@@ -162,7 +172,8 @@ async function getJson(url){
 }
 const distinct=l=>{const s=new Set;return l.filter(x=>x.label&&!s.has(x.label)&&s.add(x.label))};
 const addr=(name,road,hn,plz,town,land)=>[name,[road,hn].filter(Boolean).join(" "),[plz,town].filter(Boolean).join(" "),land].filter(Boolean).join(", ");
-function known(){const l=[];for(const t of[...db.trips].reverse())for(const s of t.stops)if(okPos(s.pos))l.push({label:s.label,pos:s.pos,exact:true});return distinct(l)}
+const placeStops=()=>db.places.map(p=>({label:p.name+", "+p.addr,pos:p.pos,exact:p.exact}));
+function known(){const l=placeStops();for(const t of[...db.trips].reverse())for(const s of t.stops)if(okPos(s.pos))l.push({label:s.label,pos:s.pos,exact:true});return distinct(l)}
 async function photon(q){
   // Treffer in der Nähe früherer Adressen zuerst
   const near=known()[0],bias=near?`&lon=${near.pos[0].toFixed(1)}&lat=${near.pos[1].toFixed(1)}`:"";
@@ -187,6 +198,35 @@ async function resolve(q){
   return a||null;
 }
 
+/* ---------- Meine Orte ---------- */
+function showPlaces(){
+  $("places").replaceChildren(...db.places.map(p=>{
+    const row=make("div",undefined,"place"),text=make("div",p.name),del=make("button","Löschen");
+    text.append(make("small",p.addr));
+    if(p.found!==p.addr)text.append(make("small","Auf der Karte: "+p.found+(p.exact?"":" (ohne genaue Hausnummer)")));
+    del.onclick=()=>{if(!confirm(`Ort „${p.name}“ löschen? Gespeicherte Fahrten bleiben.`))return;const old=db.places;db.places=old.filter(x=>x!==p);if(!persist()){db.places=old;say("placeMsg",NOSAVE,true)}showPlaces()};
+    row.append(text,del);return row}));
+}
+$("placeSave").onclick=async()=>{
+  const lines=$("placeText").value.split("\n").map(x=>x.trim()).filter(Boolean),left=[],bad=[];let done=0;
+  if(!lines.length)return say("placeMsg","Bitte mindestens einen Ort eintragen, zum Beispiel: Firma = Musterstraße 1, 12345 Musterstadt",true);
+  $("placeSave").disabled=true;$("placeText").readOnly=true;
+  for(const [i,line] of lines.entries()){
+    say("placeMsg",`Suche Ort ${i+1} von ${lines.length} …`);
+    const m=line.match(/^([^=]+)=(.+)$/),name=m&&m[1].trim(),addr=m&&m[2].trim();
+    if(!name||!addr){left.push(line);bad.push(`„${line}“ (Form: Name = Adresse)`);continue}
+    try{
+      const f=await resolve(addr);if(!f){left.push(line);bad.push(`„${name}“ (Adresse nicht gefunden)`);continue}
+      const p={name,addr,found:f.label,pos:f.pos,exact:!!f.exact},old=db.places,at=old.findIndex(x=>x.name.toLowerCase()===name.toLowerCase());
+      db.places=at<0?[...old,p]:old.map((x,j)=>j===at?p:x);
+      if(!persist()){db.places=old;left.push(line);bad.push(NOSAVE);continue}
+      done++;showPlaces();
+    }catch(e){left.push(line);bad.push(`„${name}“ (${reason(e)})`)}
+  }
+  $("placeText").value=left.join("\n");$("placeText").readOnly=false;$("placeSave").disabled=false;
+  say("placeMsg",`${done} ${done===1?"Ort":"Orte"} gespeichert.`+(bad.length?" Nicht gespeichert: "+[...new Set(bad)].join("; ")+".":""),bad.length>0);
+};
+
 /* ---------- Stopps ---------- */
 let stops=[],kmAuto=false,legs=null,job=0,uid=0;
 const names=()=>stops.map((s,i)=>i===0?"Start":i===stops.length-1?"Ziel":"Stopp "+i);
@@ -206,15 +246,17 @@ function addStop(label="",place=null){
   const choose=p=>{if(p.search)lookup();else if(!p.info)pick(p)};
   const show=l=>{items=l;sel=-1;ul.replaceChildren(...l.map(p=>{const li=make("li",p.label,p.search?"more":"");li.onmousedown=e=>e.preventDefault();li.onclick=()=>choose(p);return li}));ul.hidden=!l.length};
   s.input.addEventListener("input",()=>{
-    close();s.place=null;dropRoute();const q=s.input.value.trim(),my=seq;if(q.length<2)return;
-    const own=known().filter(p=>p.label.toLowerCase().includes(q.toLowerCase())).slice(0,3);show(q.length>=3?[...own,more]:own);
-    if(q.length>=3)timer=setTimeout(async()=>{try{const l=await photon(q);if(my===seq)show([...distinct([...own,...l]).slice(0,6),more])}catch(e){}},350);
+    close();s.place=null;dropRoute();const q=s.input.value.trim(),my=seq;if(!q)return show(placeStops());if(q.length<2)return;
+    const own=known().filter(p=>p.label.toLowerCase().includes(q.toLowerCase())).slice(0,5);show(q.length>=3?[...own,more]:own);
+    if(q.length>=3)timer=setTimeout(async()=>{try{const l=await photon(q);if(my===seq)show([...distinct([...own,...l]).slice(0,8),more])}catch(e){}},350);
   });
   s.input.addEventListener("keydown",e=>{
     if(e.key==="Escape")close();
     else if((e.key==="ArrowDown"||e.key==="ArrowUp")&&items.length){e.preventDefault();sel=e.key==="ArrowDown"?(sel+1)%items.length:(sel<=0?items.length:sel)-1;[...ul.children].forEach((li,i)=>li.setAttribute("aria-selected",i===sel))}
     else if(e.key==="Enter"){e.preventDefault();if(sel>=0)choose(items[sel]);else{close();s.input.blur();if(stops.every(x=>x.input.value.trim()))calculate()}}
   });
+  const offer=()=>{if(!s.input.value.trim()&&ul.hidden)show(placeStops())};
+  s.input.addEventListener("focus",offer);s.input.addEventListener("click",offer);
   s.input.addEventListener("blur",close);
   s.del.onclick=()=>{stops=stops.filter(x=>x!==s);row.remove();relabel();const again=stops.every(x=>x.place);dropRoute();if(again)calculate()};
   relabel();return s;
@@ -328,9 +370,9 @@ $("file").onchange=async()=>{
   const f=$("file").files[0];$("file").value="";if(!f)return;
   let d;try{d=readDb(await f.text())}catch(e){return say("listMsg","Diese Datei ist keine gültige Sicherung.",true)}
   const have=new Set(db.trips.map(t=>t.id)),add=d.trips.filter(t=>!have.has(t.id)),old=db,was=damaged;
-  db={settings:Object.keys(DEFAULTS).every(k=>db.settings[k]===DEFAULTS[k])?d.settings:db.settings,trips:[...db.trips,...add]};damaged=false;
+  db={settings:Object.keys(DEFAULTS).every(k=>db.settings[k]===DEFAULTS[k])?d.settings:db.settings,trips:[...db.trips,...add],places:[...db.places,...d.places.filter(p=>!db.places.some(x=>x.name.toLowerCase()===p.name.toLowerCase()))]};damaged=false;
   if(!persist()){db=old;damaged=was;return say("listMsg",NOSAVE,true)}
-  showSettings();render();preview();say("listMsg",`${add.length} ${add.length===1?"Fahrt":"Fahrten"} ergänzt. Vorhandene Fahrten sind unverändert.`);
+  showSettings();showPlaces();render();preview();say("listMsg",`${add.length} ${add.length===1?"Fahrt":"Fahrten"} ergänzt. Vorhandene Fahrten sind unverändert.`);
 };
-$("datum").value=localDate();addStop();addStop();showSettings();render();preview();
+$("datum").value=localDate();addStop();addStop();showSettings();showPlaces();render();preview();
 </script></body></html>
