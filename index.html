@@ -65,7 +65,7 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:46px;text-al
 <p class="msg" id="setMsg" role="status"></p>
 </section>
 <section>
-<h2>Neue Fahrt</h2>
+<h2 id="formTitle">Neue Fahrt</h2>
 <div id="stops"></div>
 <button id="add">+ Weiteren Stopp hinzufügen</button>
 <div class="grid">
@@ -83,7 +83,8 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:46px;text-al
 <ol class="legs" id="legs" hidden></ol>
 <div class="result" id="result" hidden></div>
 <div class="row"><label>Gesamtstrecke (km)<input type="text" inputmode="decimal" id="km" autocomplete="off"></label>
-<button class="main" id="save">Fahrt speichern</button></div>
+<button class="main" id="save">Fahrt speichern</button>
+<button id="cancel" hidden>Abbrechen</button></div>
 </section>
 <section>
 <h2>Meine Orte</h2>
@@ -304,8 +305,17 @@ $("anh").onchange=()=>preview();
 $("km").oninput=()=>{job++;$("calc").disabled=false;kmAuto=false;legs=null;showLegs();say("msg","");preview()};
 
 /* ---------- Rechnen und Speichern ---------- */
+let editing=null; // Fahrt, die gerade bearbeitet wird
+function setEditing(t){editing=t;$("formTitle").textContent=t?"Fahrt bearbeiten":"Neue Fahrt";$("save").textContent=t?"Änderungen speichern":"Fahrt speichern";$("cancel").hidden=!t}
+function clearForm(first){
+  setEditing(null);kmAuto=false;$("km").value="";setStops([first||{label:""},{label:""}]);dropRoute();
+  for(const k of["kunde","zweck","projekt"])$(k).value="";$("rueck").checked=false;
+}
+$("cancel").onclick=()=>{clearForm();$("anh").checked=false;$("datum").value=localDate();say("msg","Bearbeiten abgebrochen. Die Fahrt ist unverändert.")};
 function compute(){
-  const anh=$("anh").checked,km=num($("km").value,true),verbrauch=num(db.settings[anh?"vMit":"vOhne"]);
+  const anh=$("anh").checked,km=num($("km").value,true);
+  // Beim Bearbeiten gilt der damalige Verbrauch, außer der Anhänger wurde geändert
+  const verbrauch=editing&&!!editing.anh===anh?editing.verbrauch:num(db.settings[anh?"vMit":"vOhne"]);
   return{anh,km,verbrauch,liter:km!==null&&verbrauch!==null?r2(km*verbrauch/100):null};
 }
 function tiles(el,list){el.replaceChildren(...list.map(([a,b])=>{const d=make("div");d.append(make("span",a),make("b",b));return d}))}
@@ -314,11 +324,12 @@ $("save").onclick=()=>{
   const c=compute(),n=names(),miss=n.filter((_,i)=>!stops[i].input.value.trim()).map(x=>"Adresse für "+x);
   if(c.km===null)miss.push("Kilometer");if(c.verbrauch===null)miss.push("Verbrauch "+(c.anh?"mit":"ohne")+" Anhänger");if(!$("datum").value)miss.push("Datum");
   if(miss.length)return say("msg","Es fehlt noch: "+miss.join(", ")+".",true);
-  const t={id:Date.now()+"-"+Math.random().toString(36).slice(2,8),datum:$("datum").value,stops:stops.map(s=>({label:s.input.value.trim(),...(s.place?{pos:s.place.pos}:{})})),kunde:$("kunde").value.trim(),zweck:$("zweck").value.trim(),projekt:$("projekt").value.trim(),rueck:$("rueck").checked,kmQuelle:kmAuto?"berechnet":"von Hand",...c};
-  db.trips.push(t);
-  if(!persist()){db.trips.pop();return say("msg",NOSAVE,true)}
-  const first=t.stops[0];kmAuto=false;$("km").value="";setStops([first,{label:""}]);dropRoute();$("kunde").value="";$("zweck").value="";$("projekt").value="";$("rueck").checked=false;
-  $("filter").value="";render();say("msg",`Gespeichert: ${fmt(t.km,1)} km, ${fmt(t.liter)} Liter.`);
+  const was=editing,t={id:was?was.id:Date.now()+"-"+Math.random().toString(36).slice(2,8),datum:$("datum").value,stops:stops.map(s=>({label:s.input.value.trim(),...(s.place?{pos:s.place.pos}:{})})),kunde:$("kunde").value.trim(),zweck:$("zweck").value.trim(),projekt:$("projekt").value.trim(),rueck:$("rueck").checked,kmQuelle:kmAuto?"berechnet":"von Hand",...c};
+  const old=db.trips;db.trips=old.some(x=>x.id===t.id)?old.map(x=>x.id===t.id?t:x):[...old,t];
+  if(!persist()){db.trips=old;return say("msg",NOSAVE,true)}
+  clearForm(was?null:t.stops[0]);
+  if(was){$("anh").checked=false;$("datum").value=localDate()}else $("filter").value="";
+  render();say("msg",`${was?"Geändert":"Gespeichert"}: ${fmt(t.km,1)} km, ${fmt(t.liter)} Liter.`);
 };
 
 /* ---------- Liste ---------- */
@@ -339,17 +350,20 @@ function render(){
     const tr=make("tr"),td=(x,l,c)=>{const e=make("td",x,c);if(l)e.dataset.l=l;tr.append(e);return e};
     td(deDate(t.datum));const s=td(pathOf(t));if(t.kunde)s.append(make("small","Kunde: "+t.kunde));if(t.zweck)s.append(make("small","Zweck: "+t.zweck));if(t.projekt)s.append(make("small","Projekt: "+t.projekt));
     td(t.anh?"Ja":"Nein","Anhänger");td(fmt(t.km,1),"km","n");td(fmt(t.liter),"Liter","n");
-    const b1=make("button","Wiederholen"),b2=make("button","Löschen");
-    b1.onclick=()=>reuse(t);
-    b2.onclick=()=>{if(!confirm(`Fahrt vom ${deDate(t.datum)} löschen?`))return;const old=db.trips;db.trips=old.filter(x=>x.id!==t.id);if(!persist()){db.trips=old;say("listMsg",NOSAVE,true)}render()};
-    td("","","act").append(b1,b2);return tr}));
+    const b0=make("button","Bearbeiten"),b1=make("button","Wiederholen"),b2=make("button","Löschen");
+    b0.onclick=()=>edit(t);b1.onclick=()=>reuse(t);
+    b2.onclick=()=>{if(!confirm(`Fahrt vom ${deDate(t.datum)} löschen?`))return;const old=db.trips;db.trips=old.filter(x=>x.id!==t.id);if(!persist()){db.trips=old;say("listMsg",NOSAVE,true)}else if(editing&&editing.id===t.id)clearForm();render()};
+    td("","","act").append(b0,b1,b2);return tr}));
   $("csv").disabled=!l.length;
 }
-function reuse(t){
-  setStops(t.stops);$("rueck").checked=!!t.rueck;$("anh").checked=!!t.anh;$("kunde").value=t.kunde||"";$("zweck").value=t.zweck;$("projekt").value=t.projekt||"";$("datum").value=localDate();
-  kmAuto=false;dropRoute();$("km").value=fmt(t.km,1);kmAuto=t.kmQuelle==="berechnet";
-  say("msg","Fahrt übernommen. Bitte Datum prüfen, dann speichern.");preview();$("stops").scrollIntoView({block:"center"});
+function fill(t,datum,text){
+  setStops(t.stops);$("rueck").checked=!!t.rueck;$("anh").checked=!!t.anh;$("datum").value=datum;
+  for(const k of["kunde","zweck","projekt"])$(k).value=t[k]||"";
+  kmAuto=false;dropRoute();$("km").value=fmt(t.km,Math.round(t.km*10)/10===t.km?1:2);kmAuto=t.kmQuelle==="berechnet";
+  say("msg",text);preview();$("formTitle").scrollIntoView({block:"start"});
 }
+function reuse(t){setEditing(null);fill(t,localDate(),"Fahrt übernommen. Bitte Datum prüfen, dann speichern.")}
+function edit(t){setEditing(t);fill(t,t.datum,"Ändere, was nötig ist, und tippe dann auf „Änderungen speichern“.")}
 $("filter").onchange=render;
 async function deliver(name,text,type){
   const file=new File([text],name,{type});
