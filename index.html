@@ -75,8 +75,9 @@ summary{cursor:pointer;padding:12px 0 4px}.done{color:var(--acc)!important;font-
 <button id="fillOpen">Tanken abrechnen</button>
 <div id="fillForm" hidden><div class="grid">
 <label>Getankt am<input type="date" id="fillDate"></label>
-<label>Abgerechnete Liter<input type="text" inputmode="decimal" id="fillLiter" autocomplete="off"></label>
-</div><div class="row"><button class="main" id="fillSave">Als abgerechnet speichern</button></div></div>
+<label>Tatsächlich getankt (Liter)<input type="text" inputmode="decimal" id="fillLiter" autocomplete="off" placeholder="laut Tankbeleg"></label>
+</div><p class="msg" id="fillInfo" role="status"></p><div class="row"><button class="main" id="fillSave">Abrechnung speichern</button>
+<button id="fillCancel">Abbrechen</button></div></div>
 <p class="msg" id="fillMsg" role="status"></p>
 <details id="fillBox" hidden><summary>Bisherige Abrechnungen</summary><div id="fills"></div></details>
 </section>
@@ -361,30 +362,36 @@ function showFuel(){
   const tank=num(db.settings.tank),open=openLiter(),n=tanksFull();
   $("fuel").classList.toggle("full",n>0);
   $("fuelTitle").textContent=n>1?n+" Tankfüllungen erreicht":n?"Tankfüllung erreicht":"Tankfüllung";
-  $("fuelText").textContent=open<0?`Es wurden ${fmt(-open)} l mehr abgerechnet als gefahren. Das zählt gegen die nächsten Fahrten.`
+  $("fuelText").textContent=open<0?`${fmt(-open)} l mehr getankt als geschäftlich gefahren. Das wird mit den nächsten Fahrten verrechnet.`
     :tank===null?`Offen: ${fmt(open)} l. Trag oben unter „Mein Verbrauch“ deine Tankgröße ein.`
     :n?`${fmt(open)} l offen, dein Tank fasst ${fmt(tank,1)} l. Du kannst jetzt abrechnen.`
     :`${fmt(open)} von ${fmt(tank,1)} l. Noch ${fmt(tank-open)} l bis zur vollen Tankfüllung.`;
   $("bar").hidden=tank===null;$("barFill").style.width=(tank?Math.max(0,Math.min(100,open/tank*100)):0)+"%";
-  $("fillOpen").hidden=open<=0||!$("fillForm").hidden;if(open<=0)$("fillForm").hidden=true;
+  $("fillOpen").hidden=!$("fillForm").hidden;fillInfo();
   $("fillBox").hidden=!db.fills.length;
   $("fills").replaceChildren(...[...db.fills].sort((a,b)=>byDate(b,a)).map(f=>{
-    const row=make("div",undefined,"place"),text=make("div",`${deDate(f.datum)}: ${fmt(f.liter)} l`),undo=make("button","Zurücknehmen");
+    const row=make("div",undefined,"place"),text=make("div",`${deDate(f.datum)}: ${fmt(f.liter)} l getankt`),undo=make("button","Zurücknehmen");
     text.append(make("small",f.trips.length===1?"1 Fahrt":f.trips.length+" Fahrten"));
     undo.onclick=()=>{if(!confirm(`Abrechnung vom ${deDate(f.datum)} zurücknehmen? Die Fahrten gelten dann wieder als offen.`))return;const old=db.fills;db.fills=old.filter(x=>x.id!==f.id);if(!persist()){db.fills=old;return say("fillMsg",NOSAVE,true)}render();say("fillMsg","Abrechnung zurückgenommen.")};
     row.append(text,undo);return row}));
 }
-$("fillOpen").onclick=()=>{$("fillForm").hidden=false;$("fillDate").value=localDate();$("fillLiter").value=fmt(tanksFull()?num(db.settings.tank):openLiter());say("fillMsg","");showFuel()};
+$("fillOpen").onclick=()=>{$("fillForm").hidden=false;$("fillDate").value=localDate();$("fillLiter").value="";say("fillMsg","");showFuel()};
+$("fillCancel").onclick=()=>{$("fillForm").hidden=true;say("fillMsg","");showFuel()};
+function fillInfo(){
+  const l=num($("fillLiter").value),open=openLiter();if(l===null)return say("fillInfo",`Offen sind ${fmt(Math.max(0,open))} l.`);
+  const rest=r2(open-r2(l));say("fillInfo",rest>=0?`Danach bleiben ${fmt(rest)} l offen.`:`Das sind ${fmt(-rest)} l mehr, als offen ist. Sie werden mit den nächsten Fahrten verrechnet.`);
+}
+$("fillLiter").oninput=fillInfo;
 $("fillSave").onclick=()=>{
   const l=num($("fillLiter").value),datum=$("fillDate").value,open=openLiter();
-  if(l===null||!datum)return say("fillMsg","Bitte Datum und Liter eintragen.",true);
-  const liter=r2(l);if(liter<=0||liter>open)return say("fillMsg",`Offen sind nur ${fmt(open)} l. Mehr ist geschäftlich nicht gefahren.`,true);
+  if(l===null||!datum)return say("fillMsg","Bitte Datum und getankte Liter eintragen.",true);
+  const liter=r2(l);if(liter<=0)return say("fillMsg","Bitte getankte Liter eintragen.",true);
   // Älteste offene Fahrten zuerst; ein Übertrag aus bereits markierten Fahrten zählt mit
   const free=db.trips.filter(t=>!fillOf(t)).sort(byDate),ids=[];let have=r2(open-free.reduce((a,t)=>a+t.liter,0));
   for(const t of free){if(have>=liter-1e-9)break;ids.push(t.id);have=r2(have+t.liter)}
   const old=db.fills;db.fills=[...old,{id:Date.now()+"-"+Math.random().toString(36).slice(2,8),datum,liter,trips:ids}];
   if(!persist()){db.fills=old;return say("fillMsg",NOSAVE,true)}
-  $("fillForm").hidden=true;render();say("fillMsg",`${fmt(liter)} l abgerechnet. Offen bleiben ${fmt(openLiter())} l.`);
+  $("fillForm").hidden=true;render();say("fillMsg",`${fmt(liter)} l abgerechnet. `+(openLiter()>=0?`Offen bleiben ${fmt(openLiter())} l.`:""));
 };
 
 /* ---------- Liste ---------- */
