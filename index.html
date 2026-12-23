@@ -132,7 +132,7 @@ summary{cursor:pointer;padding:12px 0 4px}.done{color:var(--acc)!important;font-
 "use strict";
 const $=id=>document.getElementById(id), KEY="fahrtenrechner-v1";
 // Feste Startwerte (Liter Diesel pro 100 km); in der App jederzeit änderbar
-const DEFAULTS={vOhne:"7,5",vMit:"10",tank:""};
+const DEFAULTS={vOhne:"7,7",vMit:"10",tank:""};
 $("preview").hidden=location.protocol==="https:";
 const fmt=(n,d=2)=>n.toLocaleString("de-DE",{minimumFractionDigits:d,maximumFractionDigits:d});
 const r2=n=>Math.round((n+1e-9)*100)/100;
@@ -183,8 +183,14 @@ $("setSave").onclick=()=>{
   const n={vOhne:$("vOhne").value.trim(),vMit:$("vMit").value.trim(),tank:$("tank").value.trim()};
   if(num(n.vOhne)===null||num(n.vMit)===null)return say("setMsg","Bitte beide Verbrauchswerte als Zahl eintragen, zum Beispiel 8,5.",true);
   if(n.tank&&num(n.tank)===null)return say("setMsg","Bitte die Tankgröße als Zahl eintragen, zum Beispiel 60.",true);
-  db.settings=n;const ok=persist();showSettings();preview();showFuel();
-  say("setMsg",ok?"Gespeichert. Der Verbrauch gilt für alle neuen Fahrten.":NOSAVE,!ok);
+  const old=db,rate=t=>num(t.anh?n.vMit:n.vOhne),paid=t=>!!fillOf(t);
+  // Bereits abgerechnete Fahrten bleiben, wie sie abgerechnet wurden
+  const change=db.trips.filter(t=>!paid(t)&&t.verbrauch!==rate(t)),kept=db.trips.filter(t=>paid(t)&&t.verbrauch!==rate(t)).length;
+  const all=change.length>0&&confirm(`Auch ${change.length===1?"1 gespeicherte Fahrt":change.length+" gespeicherte Fahrten"} auf den neuen Verbrauch umrechnen?`+(kept?` ${kept} schon abgerechnete bleiben unverändert.`:""));
+  db={...db,settings:n,trips:all?db.trips.map(t=>change.includes(t)?{...t,verbrauch:rate(t),liter:r2(t.km*rate(t)/100)}:t):db.trips};
+  const ok=persist();if(!ok)db=old;else if(all&&editing)clearForm();
+  showSettings();render();preview();
+  say("setMsg",ok?"Gespeichert. "+(all?`${change.length===1?"1 Fahrt":change.length+" Fahrten"} umgerechnet.`:"Der Verbrauch gilt für neue Fahrten."):NOSAVE,!ok);
 };
 
 /* ---------- Adressen ---------- */
